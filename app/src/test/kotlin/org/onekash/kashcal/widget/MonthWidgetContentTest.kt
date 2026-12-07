@@ -27,6 +27,7 @@ import org.onekash.kashcal.ui.model.MonthGrid
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.Locale
 
@@ -275,6 +276,12 @@ class MonthWidgetContentTest {
         assertEquals(0, maxEventRows(53f, fontScale = 1.5f))
     }
 
+    @Test
+    fun `maxEventRows with a two-line row fits fewer rows`() {
+        // 19 (number) + 1 * (30 row + 1 gap) = 50dp; the 53dp cell fits one two-line row.
+        assertEquals(1, maxEventRows(53f, rowHeightDp = TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat()))
+    }
+
     // ==================== minWidgetHeightForTitlesDp ====================
 
     @Test
@@ -302,6 +309,16 @@ class MonthWidgetContentTest {
         // A larger system font grows the text, so titles need a taller widget; a scaled-up
         // widget shows dots until it is tall enough for unclipped titles.
         assertTrue(minWidgetHeightForTitlesDp(2, fontScale = 1.5f) > minWidgetHeightForTitlesDp(2, fontScale = 1.0f))
+    }
+
+    @Test
+    fun `minWidgetHeightForTitlesDp with a two-line row needs more height`() {
+        // 40 + 21 + 6 * (19 + 1 * (30 + 1)) = 361dp.
+        assertEquals(
+            361f,
+            minWidgetHeightForTitlesDp(TITLES_MIN_ROWS, rowHeightDp = TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat()),
+            0.001f,
+        )
     }
 
     @Test
@@ -590,6 +607,67 @@ class MonthWidgetContentTest {
     @Test(expected = IllegalArgumentException::class)
     fun `slotRowRuns rejects a row that is not seven columns`() {
         slotRowRuns(List(6) { empty })
+    }
+
+    @Test
+    fun `timed event title carries the start time on a second line`() = runGlanceAppWidgetUnitTest {
+        setContext(ApplicationProvider.getApplicationContext())
+        setAppWidgetSize(DpSize(400.dp, 600.dp))
+        val zone = ZoneId.systemDefault()
+        val start = LocalDate.of(2026, 5, 10).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val event = createWidgetEvent().copy(
+            eventId = 10L,
+            occurrenceStartTs = start,
+            title = "Standup",
+            startTs = start,
+            endTs = start + 3_600_000L,
+            startDay = 20260510,
+            endDay = 20260510,
+        )
+        val grid = MonthGrid.compute(2026, 4, Calendar.SUNDAY)
+        provideComposable {
+            MonthWidgetContent(
+                monthGrid = grid,
+                monthEvents = mapOf(20260510 to listOf(event)),
+                monthOffset = 0,
+                targetYear = 2026,
+                targetMonth0 = 4,
+                firstDayOfWeek = Calendar.SUNDAY,
+                showMonthEventTimes = true,
+                timePattern = "HH:mm",
+                today = LocalDate.of(2026, 5, 10),
+            )
+        }
+        onAllNodes(hasTextEqualTo("Standup\n09:00")).assertCountEquals(1)
+    }
+
+    @Test
+    fun `all-day event keeps a single line without a time`() = runGlanceAppWidgetUnitTest {
+        setContext(ApplicationProvider.getApplicationContext())
+        setAppWidgetSize(DpSize(400.dp, 600.dp))
+        val event = createWidgetEvent().copy(
+            eventId = 11L,
+            occurrenceStartTs = 1L,
+            title = "Holiday",
+            startDay = 20260510,
+            endDay = 20260510,
+            isAllDay = true,
+        )
+        val grid = MonthGrid.compute(2026, 4, Calendar.SUNDAY)
+        provideComposable {
+            MonthWidgetContent(
+                monthGrid = grid,
+                monthEvents = mapOf(20260510 to listOf(event)),
+                monthOffset = 0,
+                targetYear = 2026,
+                targetMonth0 = 4,
+                firstDayOfWeek = Calendar.SUNDAY,
+                showMonthEventTimes = true,
+                timePattern = "HH:mm",
+                today = LocalDate.of(2026, 5, 10),
+            )
+        }
+        onAllNodes(hasTextEqualTo("Holiday")).assertCountEquals(1)
     }
 
     private fun createWidgetEvent(

@@ -48,6 +48,7 @@ import org.onekash.kashcal.ui.util.DayPagerUtils
 import org.onekash.kashcal.util.DateTimeUtils
 import java.time.LocalDate
 import java.time.Month
+import java.time.ZoneId
 import java.util.Locale
 import java.time.format.TextStyle as JavaTextStyle
 
@@ -119,6 +120,13 @@ internal const val DAY_NUMBER_BLOCK_HEIGHT_DP = 19
  * that the text then clips mid-glyph; over-estimating costs an occasional row but never clips.
  */
 internal const val TIMED_TITLE_ROW_HEIGHT_DP = 16
+
+/**
+ * Rendered height of a two-line event title row at font scale 1.0, in dp: two 11sp text lines
+ * (about 14dp each) plus the pill's vertical padding. Used when the month widget shows event
+ * times, so a row that holds a title and a time is measured and fitted as one unit.
+ */
+internal const val TWO_LINE_TITLE_ROW_HEIGHT_DP = 30
 
 /** Vertical gap between two event rows in a day cell, in dp. */
 internal const val EVENT_ROW_GAP_DP = 1
@@ -233,6 +241,8 @@ internal fun formatMonthHeader(
  * @param targetMonth0 0-indexed month of the displayed month
  * @param firstDayOfWeek java.util.Calendar constant for the first day of the week
  * @param showWeekNumbers whether to render the leading week-of-year gutter
+ * @param showMonthEventTimes whether timed events get a second line with their time
+ * @param timePattern the clock pattern for that second line, for example "HH:mm" or "h:mm a"
  * @param forcedDark the widget's light/dark pin (null = follow system), for the static
  *   adjacent-month text color, which lives outside the Glance scheme and can't see a pinned face
  * @param today the current date, for the today marker, past-day dimming and the header's year
@@ -247,6 +257,8 @@ fun MonthWidgetContent(
     targetMonth0: Int,
     firstDayOfWeek: Int,
     showWeekNumbers: Boolean = false,
+    showMonthEventTimes: Boolean = false,
+    timePattern: String = "h:mm a",
     forcedDark: Boolean? = null,
     today: LocalDate = LocalDate.now()
 ) {
@@ -280,13 +292,27 @@ fun MonthWidgetContent(
         val widgetHeightDp = widgetSize.height.value
         val cellHeightDp = (widgetHeightDp - MONTH_HEADER_HEIGHT_DP - MONTH_DOW_ROW_HEIGHT_DP) / weeks.size
         val cellWidthDp = weekColumnWidthDp(widgetSize.width.value, showWeekNumbers)
-        val showTitles = widgetHeightDp >= minWidgetHeightForTitlesDp(TITLES_MIN_ROWS, fontScale)
+        // A timed chip with a time line needs two text lines, so titles mode waits for a widget
+        // tall enough to fit that row; otherwise the widget stays in dots mode.
+        val titleRowHeightDp = if (showMonthEventTimes) {
+            TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat()
+        } else {
+            TIMED_TITLE_ROW_HEIGHT_DP.toFloat()
+        }
+        val showTitles = widgetHeightDp >= minWidgetHeightForTitlesDp(TITLES_MIN_ROWS, fontScale, titleRowHeightDp)
         // Per-week day codes, computed once for both render branches.
         val weekDayCodesList = weeks.map { wk -> wk.map { MonthGrid.computeDayCodeForCell(it, targetYear, targetMonth0) } }
         // Rows that fit by height, capped at MAX_EVENT_ROWS. The floor of 1 guards the rounding
         // edge so titles mode never renders bare day numbers. No density check is needed: the
         // titles layout's view-ID cost is bounded by construction ([MAX_EVENT_ROWS]).
-        val eventRowCount = if (showTitles) maxEventRows(cellHeightDp, fontScale).coerceAtLeast(1) else 0
+        val oneLineRows = if (showTitles) maxEventRows(cellHeightDp, fontScale).coerceAtLeast(1) else 0
+        // Two-line rows only where a timed event can use them; all-day-only weeks keep their
+        // denser one-line rows.
+        val twoLineRows = if (showTitles && showMonthEventTimes) {
+            maxEventRows(cellHeightDp, fontScale, TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat()).coerceAtLeast(1)
+        } else {
+            oneLineRows
+        }
         val titleChars = maxTitleChars(cellWidthDp)
 
         weeks.forEachIndexed { weekIndex, week ->
@@ -294,8 +320,12 @@ fun MonthWidgetContent(
             // A week row is 7 strictly increasing day codes. If a grid/cell mismatch breaks
             // that, fall back to dots instead of drawing bars on the wrong columns.
             val dayCodesValid = weekDayCodes.size == 7 && weekDayCodes.zipWithNext().all { (a, b) -> b > a }
-            if (eventRowCount > 0 && dayCodesValid) {
-                val weekRender = computeMonthWidgetWeekRender(weekDayCodes, monthEvents, eventRowCount)
+            val hasTimedEvent = weekDayCodes.any { code ->
+                monthEvents[code].orEmpty().any { !it.isAllDay }
+            }
+            val weekSlots = if (showMonthEventTimes && hasTimedEvent) twoLineRows else oneLineRows
+            if (weekSlots > 0 && dayCodesValid) {
+                val weekRender = computeMonthWidgetWeekRender(weekDayCodes, monthEvents, weekSlots)
                 TitlesWeekRow(
                     // Weighted like the dots rows, so a week without events still fills its
                     // share. The slot content stays top-aligned in the stretched cell
@@ -308,6 +338,8 @@ fun MonthWidgetContent(
                     monthEvents = monthEvents,
                     cellWidthDp = cellWidthDp,
                     maxTitleChars = titleChars,
+                    showMonthEventTimes = showMonthEventTimes,
+                    timePattern = timePattern,
                     gutterLabel = if (showWeekNumbers) gutterLabels[weekIndex] else null,
                     forcedDark = forcedDark
                 )
@@ -361,6 +393,8 @@ private fun TitlesWeekRow(
     monthEvents: Map<Int, List<WidgetDataRepository.WidgetEvent>>,
     cellWidthDp: Float,
     maxTitleChars: Int,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
     gutterLabel: String?,
     forcedDark: Boolean?
 ) {
@@ -411,7 +445,9 @@ private fun TitlesWeekRow(
                     SlotRow(
                         runs = slotRowRuns(slotRow),
                         cellWidthDp = cellWidthDp,
-                        maxTitleChars = maxTitleChars
+                        maxTitleChars = maxTitleChars,
+                        showMonthEventTimes = showMonthEventTimes,
+                        timePattern = timePattern
                     )
                 }
             }
@@ -582,9 +618,14 @@ internal fun slotRowRuns(slotRow: List<MonthWidgetSlot>): List<SlotRun> {
 private fun SlotRow(
     runs: List<SlotRun>,
     cellWidthDp: Float,
-    maxTitleChars: Int
+    maxTitleChars: Int,
+    showMonthEventTimes: Boolean,
+    timePattern: String
 ) {
-    Row(modifier = GlanceModifier.fillMaxWidth().padding(top = EVENT_ROW_GAP_DP.dp)) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth().padding(top = EVENT_ROW_GAP_DP.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         runs.forEachIndexed { index, run ->
             // Fixed widths, not defaultWeight(): Glance's defaultWeight() is always weight(1f), so
             // a weighted multi-column run would collapse to one column. The last run stretches to
@@ -599,10 +640,19 @@ private fun SlotRow(
                     span = run.span,
                     width = run.width,
                     maxTitleChars = maxTitleChars,
+                    showMonthEventTimes = showMonthEventTimes,
+                    timePattern = timePattern,
                     deepLink = run.deepLink,
                     modifier = runModifier
                 )
-                is SlotRun.Pill -> EventTitleRow(run.event, maxTitleChars, runModifier, deepLink = run.deepLink)
+                is SlotRun.Pill -> EventTitleRow(
+                    event = run.event,
+                    maxTitleChars = maxTitleChars,
+                    showMonthEventTimes = showMonthEventTimes,
+                    timePattern = timePattern,
+                    modifier = runModifier,
+                    deepLink = run.deepLink
+                )
                 is SlotRun.Overflow -> Text(
                     text = LocalContext.current.getString(R.string.status_more_events_compact, run.count),
                     style = TextStyle(
@@ -629,6 +679,8 @@ private fun SpanBar(
     span: MonthWidgetSpan,
     width: Int,
     maxTitleChars: Int,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
     deepLink: Boolean,
     modifier: GlanceModifier
 ) {
@@ -638,6 +690,18 @@ private fun SpanBar(
     // budget, which already has the per-cell chrome deducted.
     val spanChars = (maxTitleChars * width).coerceAtLeast(maxTitleChars)
     val title = truncateTitle(event.title, spanChars)
+    val timeLine = if (showMonthEventTimes) {
+        monthWidgetTimeLine(event, timePattern, spanChars)
+    } else {
+        null
+    }
+    // A continuing bar has no title, but a timed one still shows its time on the second line.
+    val text = when {
+        span.leftFlush && timeLine != null -> "\n$timeLine"
+        span.leftFlush -> " "
+        timeLine != null -> "$title\n$timeLine"
+        else -> title
+    }
 
     val capRadius = EVENT_CHIP_CORNER_RADIUS_DP.dp
 
@@ -670,12 +734,12 @@ private fun SpanBar(
     // comes from the text line plus vertical padding, not a fixed chip height, so a tall line is
     // never clipped vertically.
     Text(
-        text = if (span.leftFlush) " " else title,
+        text = text,
         style = TextStyle(
             color = textProvider,
             fontSize = WidgetTypography.label
         ),
-        maxLines = 1,
+        maxLines = if (timeLine != null) 2 else 1,
         modifier = modifier
             .then(radiusModifier)
             .background(ColorProvider(day = fill, night = fill))
@@ -943,11 +1007,19 @@ private fun DayCell(
 private fun EventTitleRow(
     event: WidgetDataRepository.WidgetEvent,
     maxTitleChars: Int,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
     modifier: GlanceModifier,
     deepLink: Boolean
 ) {
     val color = Color(event.calendarColor)
     val title = truncateTitle(event.title, maxTitleChars)
+    val timeLine = if (showMonthEventTimes) {
+        monthWidgetTimeLine(event, timePattern, maxTitleChars)
+    } else {
+        null
+    }
+    val text = if (timeLine != null) "$title\n$timeLine" else title
     val isTimed = !event.isAllDay
     val fill = when {
         isTimed -> color.copy(alpha = TIMED_SPAN_TINT_ALPHA)
@@ -962,12 +1034,12 @@ private fun EventTitleRow(
     // Only the row's first pill (deepLink) has a tap action; others fall through to the day
     // target underneath.
     Text(
-        text = title,
+        text = text,
         style = TextStyle(
             color = textProvider,
             fontSize = WidgetTypography.label
         ),
-        maxLines = 1,
+        maxLines = if (timeLine != null) 2 else 1,
         modifier = modifier
             .cornerRadius(EVENT_CHIP_CORNER_RADIUS_DP.dp)
             .background(ColorProvider(day = fill, night = fill))
@@ -1061,16 +1133,21 @@ internal fun weekColumnWidthDp(widgetWidthDp: Float, showWeekNumbers: Boolean): 
  * Returns how many event slot rows fit a week row of [cellHeightDp] below the day-number block,
  * capped at [MAX_EVENT_ROWS], or 0 when not even one fits.
  *
- * Every slot row, the first included, costs [TIMED_TITLE_ROW_HEIGHT_DP] plus one
- * [EVENT_ROW_GAP_DP] of top padding. The row height and [DAY_NUMBER_BLOCK_HEIGHT_DP] scale with
+ * Every slot row, the first included, costs [rowHeightDp] plus one [EVENT_ROW_GAP_DP] of top
+ * padding. The default is [TIMED_TITLE_ROW_HEIGHT_DP]; pass [TWO_LINE_TITLE_ROW_HEIGHT_DP] for
+ * rows that carry a time line. The row height and [DAY_NUMBER_BLOCK_HEIGHT_DP] scale with
  * [fontScale], so a larger font returns fewer rows instead of clipping. Pass the current
  * `Configuration.fontScale`; 1f is the unscaled baseline.
  *
  * The count must not over-estimate: each titles-mode week is a fixed weighted share of the grid
  * height, so a row the cell can't hold is clipped, not absorbed.
  */
-internal fun maxEventRows(cellHeightDp: Float, fontScale: Float = 1f): Int {
-    val perRow = TIMED_TITLE_ROW_HEIGHT_DP * fontScale + EVENT_ROW_GAP_DP
+internal fun maxEventRows(
+    cellHeightDp: Float,
+    fontScale: Float = 1f,
+    rowHeightDp: Float = TIMED_TITLE_ROW_HEIGHT_DP.toFloat(),
+): Int {
+    val perRow = rowHeightDp * fontScale + EVENT_ROW_GAP_DP
     val numberBlock = DAY_NUMBER_BLOCK_HEIGHT_DP * fontScale
     val usable = cellHeightDp - numberBlock
     if (usable < perRow) return 0
@@ -1087,8 +1164,12 @@ internal fun maxEventRows(cellHeightDp: Float, fontScale: Float = 1f): Int {
  * so a widget at or above the threshold fits [titleRows] rows. The fixed week count keeps the
  * decision month-stable ([WORST_CASE_MONTH_WEEKS]).
  */
-internal fun minWidgetHeightForTitlesDp(titleRows: Int, fontScale: Float = 1f): Float {
-    val perRow = TIMED_TITLE_ROW_HEIGHT_DP * fontScale + EVENT_ROW_GAP_DP
+internal fun minWidgetHeightForTitlesDp(
+    titleRows: Int,
+    fontScale: Float = 1f,
+    rowHeightDp: Float = TIMED_TITLE_ROW_HEIGHT_DP.toFloat(),
+): Float {
+    val perRow = rowHeightDp * fontScale + EVENT_ROW_GAP_DP
     val numberBlock = DAY_NUMBER_BLOCK_HEIGHT_DP * fontScale
     val perWeek = numberBlock + titleRows * perRow
     return MONTH_HEADER_HEIGHT_DP + MONTH_DOW_ROW_HEIGHT_DP + WORST_CASE_MONTH_WEEKS * perWeek
@@ -1113,6 +1194,23 @@ internal fun maxTitleChars(cellWidthDp: Float): Int =
 internal fun truncateTitle(title: String, maxChars: Int): String {
     if (maxChars <= 0 || title.length <= maxChars) return title
     return title.take(maxChars).trimEnd()
+}
+
+/**
+ * Returns the line a timed event puts under its title in the month widget: "start–end" when it
+ * fits [maxChars], otherwise the start time. All-day events return null. A character budget, not
+ * a text measurer, keeps the widget inside its view-ID budget.
+ */
+internal fun monthWidgetTimeLine(
+    event: WidgetDataRepository.WidgetEvent,
+    timePattern: String,
+    maxChars: Int,
+): String? {
+    if (event.isAllDay) return null
+    val start = DateTimeUtils.formatEventTime(event.startTs, false, timePattern, ZoneId.systemDefault())
+    val end = DateTimeUtils.formatEventTime(event.endTs, false, timePattern, ZoneId.systemDefault())
+    val range = "$start–$end"
+    return if (range.length <= maxChars) range else start
 }
 
 /**

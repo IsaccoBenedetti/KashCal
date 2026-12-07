@@ -1,6 +1,7 @@
 package org.onekash.kashcal.widget
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 import org.onekash.kashcal.data.preferences.KashCalDataStore
 import org.onekash.kashcal.ui.model.MonthGrid
+import org.onekash.kashcal.util.DateTimeUtils
 import java.time.YearMonth
 
 /**
@@ -65,6 +67,11 @@ class MonthWidget : GlanceAppWidget() {
         val dataStore = KashCalDataStore(context)
         val initialFirstDayOfWeek = dataStore.getFirstDayOfWeek()
         val initialShowWeekNumbers = dataStore.showWeekNumbers.first()
+        val initialShowMonthEventTimes = dataStore.showMonthEventTimes.first()
+        val initialTimePattern = DateTimeUtils.getTimePattern(
+            dataStore.timeFormat.first(),
+            DateFormat.is24HourFormat(context),
+        )
         // Resolve the accent before provideContent so the first RemoteViews carry the picked seed.
         // Seeding produceState with null renders a frame on the platform dynamic palette, and a
         // host that snapshots it then leaves a seed user on wallpaper colors. Null colors mean the
@@ -86,6 +93,18 @@ class MonthWidget : GlanceAppWidget() {
             }
             val showWeekNumbers by produceState(initialValue = initialShowWeekNumbers, key1 = refreshStamp) {
                 value = dataStore.showWeekNumbers.first()
+            }
+            val showMonthEventTimes by produceState(
+                initialValue = initialShowMonthEventTimes,
+                key1 = refreshStamp,
+            ) {
+                value = dataStore.showMonthEventTimes.first()
+            }
+            val timePattern by produceState(initialValue = initialTimePattern, key1 = refreshStamp) {
+                value = DateTimeUtils.getTimePattern(
+                    dataStore.timeFormat.first(),
+                    DateFormat.is24HourFormat(context),
+                )
             }
 
             val targetMonth = remember(monthOffset) {
@@ -118,6 +137,8 @@ class MonthWidget : GlanceAppWidget() {
                     targetMonth0 = targetMonth.monthValue - 1,
                     firstDayOfWeek = firstDayOfWeek,
                     showWeekNumbers = showWeekNumbers,
+                    showMonthEventTimes = showMonthEventTimes,
+                    timePattern = timePattern,
                     forcedDark = colorConfig.forcedDark
                 )
             }

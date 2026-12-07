@@ -1120,6 +1120,9 @@ class AccountSettingsViewModel @Inject constructor(
     fun setShowMonthEventTimes(show: Boolean) {
         viewModelScope.launch {
             dataStore.setShowMonthEventTimes(show)
+            // The month widget reads this setting, so refresh it now instead of on the next
+            // periodic update.
+            widgetUpdateManager.updateAllWidgets("month_event_times_changed")
         }
     }
 
