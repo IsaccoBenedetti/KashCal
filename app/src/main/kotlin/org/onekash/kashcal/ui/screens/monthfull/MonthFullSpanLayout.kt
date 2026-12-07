@@ -49,11 +49,13 @@ fun computeWeekSpans(
         }
     }
 
-    val rawSpans = seen.map { (key, e) ->
+    val rawSpans = seen.mapNotNull { (key, e) ->
         val leftFlush = e.startDay < weekStart
         val rightFlush = e.endDay > weekEnd
         val startCol = if (leftFlush) 0 else weekDayCodes.indexOf(e.startDay)
         val endCol = if (rightFlush) 6 else weekDayCodes.indexOf(e.endDay)
+        // A week list inconsistent with the event's days would anchor a bar at -1; drop it.
+        if (startCol < 0 || endCol < 0 || startCol > endCol) return@mapNotNull null
         WeekSpan(
             eventKey = key,
             displayEvent = e,
@@ -141,6 +143,28 @@ private const val TIMED_SPAN_TINT_ALPHA = 0.18f
 fun monthFullFittedRows(rowPx: Int, stripPx: Int, slotPx: Int, gapPx: Int): Int {
     val pitch = (slotPx + gapPx).coerceAtLeast(1)
     return ((rowPx - stripPx + gapPx) / pitch).coerceAtLeast(1)
+}
+
+/**
+ * Returns 2 when this week can show a two-line timed slot, else 1. The setting must be on and
+ * the week must contain a timed event; a row too short for the two-line slot (large font, short
+ * landscape cell, zoom) keeps one-line titles instead of clipping the time line. An unbounded
+ * row (preview/test) can always take two lines.
+ */
+internal fun monthFullSlotLines(
+    rowPx: Int?,
+    stripPx: Int,
+    oneLineSlotPx: Int,
+    twoLineSlotPx: Int,
+    showMonthEventTimes: Boolean,
+    hasTimedEvent: Boolean,
+): Int = if (
+    showMonthEventTimes && hasTimedEvent &&
+    (rowPx == null || rowPx - stripPx >= twoLineSlotPx)
+) {
+    2
+} else {
+    1
 }
 
 sealed interface SlotContent {

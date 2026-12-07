@@ -1134,7 +1134,7 @@
     <string name="settings_suggest_titles_info">As you name a new event, suggest titles you\'ve used before, so repeat events are one tap. Ranked by how often and how recently you\'ve used them.</string>
     <string name="settings_week_numbers">Show week numbers</string>
     <string name="settings_month_event_times">Show times in month view</string>
-    <string name="settings_month_event_times_info">Adds a second line with the start and end time to timed events in Month (Full). When the cell is too narrow, only the start time is shown.</string>
+    <string name="settings_month_event_times_info">Adds a second line with the start and end time to timed events in Month (Full). When the cell is too narrow, only the start time is shown. The month widget uses the same setting and needs enough height for the second line.</string>
     <!-- Settings row: toggles whether multi-day timed events appear in the all-day strip -->
     <string name="settings_multiday_in_allday_strip">Multi-day events in all-day strip</string>
     <!-- Tooltip explaining the Multi-day events in all-day strip toggle -->

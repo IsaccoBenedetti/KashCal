@@ -2002,6 +2002,18 @@ class AccountSettingsViewModelTest {
     }
 
     @Test
+    fun `setShowMonthEventTimes saves preference and refreshes widgets`() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.setShowMonthEventTimes(true)
+        advanceUntilIdle()
+
+        coVerify { dataStore.setShowMonthEventTimes(true) }
+        coVerify { widgetUpdateManager.updateAllWidgets("month_event_times_changed") }
+    }
+
+    @Test
     fun `onDefaultEventDurationChange calls userPreferences`() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()

@@ -292,26 +292,22 @@ fun MonthWidgetContent(
         val widgetHeightDp = widgetSize.height.value
         val cellHeightDp = (widgetHeightDp - MONTH_HEADER_HEIGHT_DP - MONTH_DOW_ROW_HEIGHT_DP) / weeks.size
         val cellWidthDp = weekColumnWidthDp(widgetSize.width.value, showWeekNumbers)
-        // A timed chip with a time line needs two text lines, so titles mode waits for a widget
-        // tall enough to fit that row; otherwise the widget stays in dots mode.
-        val titleRowHeightDp = if (showMonthEventTimes) {
-            TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat()
-        } else {
-            TIMED_TITLE_ROW_HEIGHT_DP.toFloat()
-        }
-        val showTitles = widgetHeightDp >= minWidgetHeightForTitlesDp(TITLES_MIN_ROWS, fontScale, titleRowHeightDp)
+        // Keep the existing one-line titles threshold: enabling times must not drop the default
+        // 4x4 widget to dots. A timed week uses two-line rows only when they actually fit, so a
+        // small widget keeps one-line titles until the user makes it taller.
+        val showTitles = widgetHeightDp >= minWidgetHeightForTitlesDp(TITLES_MIN_ROWS, fontScale)
         // Per-week day codes, computed once for both render branches.
         val weekDayCodesList = weeks.map { wk -> wk.map { MonthGrid.computeDayCodeForCell(it, targetYear, targetMonth0) } }
         // Rows that fit by height, capped at MAX_EVENT_ROWS. The floor of 1 guards the rounding
         // edge so titles mode never renders bare day numbers. No density check is needed: the
         // titles layout's view-ID cost is bounded by construction ([MAX_EVENT_ROWS]).
         val oneLineRows = if (showTitles) maxEventRows(cellHeightDp, fontScale).coerceAtLeast(1) else 0
-        // Two-line rows only where a timed event can use them; all-day-only weeks keep their
-        // denser one-line rows.
-        val twoLineRows = if (showTitles && showMonthEventTimes) {
-            maxEventRows(cellHeightDp, fontScale, TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat()).coerceAtLeast(1)
+        // Two-line rows only where a timed event can use them and the cell is tall enough; a
+        // small widget keeps one-line titles instead of dropping to dots.
+        val twoLineRows = if (showTitles) {
+            maxEventRows(cellHeightDp, fontScale, TWO_LINE_TITLE_ROW_HEIGHT_DP.toFloat())
         } else {
-            oneLineRows
+            0
         }
         val titleChars = maxTitleChars(cellWidthDp)
 
@@ -323,7 +319,8 @@ fun MonthWidgetContent(
             val hasTimedEvent = weekDayCodes.any { code ->
                 monthEvents[code].orEmpty().any { !it.isAllDay }
             }
-            val weekSlots = if (showMonthEventTimes && hasTimedEvent) twoLineRows else oneLineRows
+            val useTwoLineRows = showMonthEventTimes && hasTimedEvent && twoLineRows > 0
+            val weekSlots = if (useTwoLineRows) twoLineRows else oneLineRows
             if (weekSlots > 0 && dayCodesValid) {
                 val weekRender = computeMonthWidgetWeekRender(weekDayCodes, monthEvents, weekSlots)
                 TitlesWeekRow(
@@ -338,7 +335,7 @@ fun MonthWidgetContent(
                     monthEvents = monthEvents,
                     cellWidthDp = cellWidthDp,
                     maxTitleChars = titleChars,
-                    showMonthEventTimes = showMonthEventTimes,
+                    showMonthEventTimes = useTwoLineRows,
                     timePattern = timePattern,
                     gutterLabel = if (showWeekNumbers) gutterLabels[weekIndex] else null,
                     forcedDark = forcedDark
@@ -691,16 +688,28 @@ private fun SpanBar(
     val spanChars = (maxTitleChars * width).coerceAtLeast(maxTitleChars)
     val title = truncateTitle(event.title, spanChars)
     val timeLine = if (showMonthEventTimes) {
-        monthWidgetTimeLine(event, timePattern, spanChars)
+        monthWidgetTimeLine(
+            event = event,
+            timePattern = timePattern,
+            maxChars = spanChars,
+            startVisible = !span.leftFlush,
+            endVisible = !span.rightFlush,
+        )
     } else {
         null
     }
-    // A continuing bar has no title, but a timed one still shows its time on the second line.
+    // A continuing bar has no title, but a timed one still shows its visible time on the second
+    // line. On a left-flush final segment that is the end time, aligned to the bar's right edge.
     val text = when {
         span.leftFlush && timeLine != null -> "\n$timeLine"
         span.leftFlush -> " "
         timeLine != null -> "$title\n$timeLine"
         else -> title
+    }
+    val textAlign = if (span.leftFlush && !span.rightFlush && timeLine != null) {
+        TextAlign.End
+    } else {
+        TextAlign.Start
     }
 
     val capRadius = EVENT_CHIP_CORNER_RADIUS_DP.dp
@@ -737,7 +746,8 @@ private fun SpanBar(
         text = text,
         style = TextStyle(
             color = textProvider,
-            fontSize = WidgetTypography.label
+            fontSize = WidgetTypography.label,
+            textAlign = textAlign,
         ),
         maxLines = if (timeLine != null) 2 else 1,
         modifier = modifier
@@ -1205,12 +1215,19 @@ internal fun monthWidgetTimeLine(
     event: WidgetDataRepository.WidgetEvent,
     timePattern: String,
     maxChars: Int,
+    startVisible: Boolean = true,
+    endVisible: Boolean = true,
 ): String? {
     if (event.isAllDay) return null
     val start = DateTimeUtils.formatEventTime(event.startTs, false, timePattern, ZoneId.systemDefault())
     val end = DateTimeUtils.formatEventTime(event.endTs, false, timePattern, ZoneId.systemDefault())
-    val range = "$start–$end"
-    return if (range.length <= maxChars) range else start
+    val range = if (startVisible && endVisible) "$start–$end" else null
+    return when {
+        range != null && range.length <= maxChars -> range
+        startVisible -> start
+        endVisible -> end
+        else -> null
+    }
 }
 
 /**

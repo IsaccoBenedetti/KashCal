@@ -93,6 +93,8 @@ class MonthFullEventTimesTest {
         widthDp: Dp = 360.dp,
         timePattern: String = "HH:mm",
         displayZone: ZoneId = ZoneOffset.UTC,
+        year: Int = 2026,
+        month0: Int = 2,
     ) {
         // The data layer puts a multi-day event in every day it covers; do the same here.
         val events = if (event.startDay == event.endDay) {
@@ -107,8 +109,8 @@ class MonthFullEventTimesTest {
             MaterialTheme {
                 Box(modifier = Modifier.size(widthDp, 600.dp)) {
                     MonthFullPage(
-                        year = 2026,
-                        month = 2,
+                        year = year,
+                        month = month0,
                         selectedDate = 0L,
                         monthEventsMap = events,
                         onDayTap = { _, _ -> },
@@ -209,5 +211,41 @@ class MonthFullEventTimesTest {
         composeTestRule
             .onNodeWithTag("month_event_span_end", useUnmergedTree = true)
             .assertTextContains("09:00", substring = true)
+    }
+
+    @Test
+    fun `left-flush final segment shows only the end`() {
+        render(
+            event(startDay = 20260525, endDay = 20260602),
+            showTimes = true,
+            year = 2026,
+            month0 = 5,
+        )
+
+        composeTestRule
+            .onNodeWithTag("month_event_span_end", useUnmergedTree = true)
+            .assertTextContains("10:00", substring = true)
+        composeTestRule
+            .onAllNodesWithTag("month_event_span_start", useUnmergedTree = true)
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun `right-flush first segment shows only the start`() {
+        render(
+            // The end is beyond the visible month, so the June grid only contains the
+            // right-flush first segment and no later week can add an end time.
+            event(startDay = 20260601, endDay = 20260731),
+            showTimes = true,
+            year = 2026,
+            month0 = 5,
+        )
+
+        composeTestRule
+            .onNodeWithTag("month_event_span_start", useUnmergedTree = true)
+            .assertTextContains("09:00", substring = true)
+        composeTestRule
+            .onAllNodesWithTag("month_event_span_end", useUnmergedTree = true)
+            .assertCountEquals(0)
     }
 }

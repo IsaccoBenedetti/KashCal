@@ -1001,4 +1001,13 @@ class MonthFullSpanLayoutTest {
         assertEquals(6, monthFullFittedRows(rowPx = 144, stripPx = 24, slotPx = 18, gapPx = 1))
         assertEquals(3, monthFullFittedRows(rowPx = 144, stripPx = 24, slotPx = 37, gapPx = 1))
     }
+
+    @Test
+    fun `two-line slots fall back to one line when the week is too short`() {
+        assertEquals(2, monthFullSlotLines(200, 24, 18, 37, showMonthEventTimes = true, hasTimedEvent = true))
+        assertEquals(1, monthFullSlotLines(50, 24, 18, 37, showMonthEventTimes = true, hasTimedEvent = true))
+        assertEquals(1, monthFullSlotLines(200, 24, 18, 37, showMonthEventTimes = true, hasTimedEvent = false))
+        assertEquals(1, monthFullSlotLines(200, 24, 18, 37, showMonthEventTimes = false, hasTimedEvent = true))
+        assertEquals(2, monthFullSlotLines(null, 24, 18, 37, showMonthEventTimes = true, hasTimedEvent = true))
+    }
 }

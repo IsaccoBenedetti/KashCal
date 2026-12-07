@@ -69,6 +69,7 @@ import org.onekash.kashcal.ui.screens.monthfull.dayEventCount
 import org.onekash.kashcal.ui.screens.monthfull.monthEventEndTime
 import org.onekash.kashcal.ui.screens.monthfull.monthEventStartTime
 import org.onekash.kashcal.ui.screens.monthfull.monthEventTimeRange
+import org.onekash.kashcal.ui.screens.monthfull.monthFullSlotLines
 import org.onekash.kashcal.ui.screens.monthfull.monthDateNumberAlpha
 import org.onekash.kashcal.ui.screens.monthfull.monthEventAlpha
 import org.onekash.kashcal.ui.screens.monthfull.monthFullDayDescription
@@ -274,11 +275,19 @@ private fun WeekRow(
             val hasTimedEvent = remember(weekDayCodes, monthEventsMap) {
                 weekDayCodes.any { code -> monthEventsMap[code].orEmpty().any { !it.isAllDay } }
             }
-            val slotLines = if (showMonthEventTimes && hasTimedEvent) 2 else 1
             val lineHeightDp = with(density) { typography.labelSmall.lineHeight.toDp() }
-            val slotPx = with(density) {
-                (lineHeightDp * slotLines.toFloat() + SLOT_PADDING * 2).roundToPx()
-            }
+            val oneLineSlotPx = with(density) { (lineHeightDp + SLOT_PADDING * 2).roundToPx() }
+            val twoLineSlotPx = with(density) { (lineHeightDp * 2 + SLOT_PADDING * 2).roundToPx() }
+            val slotLines = monthFullSlotLines(
+                rowPx = rowPx,
+                stripPx = stripPx,
+                oneLineSlotPx = oneLineSlotPx,
+                twoLineSlotPx = twoLineSlotPx,
+                showMonthEventTimes = showMonthEventTimes,
+                hasTimedEvent = hasTimedEvent,
+            )
+            val slotPx = if (slotLines == 2) twoLineSlotPx else oneLineSlotPx
+            val showTimesInWeek = showMonthEventTimes && slotLines == 2
             val gapPx = with(density) { SLOT_GAP.roundToPx() }
             val rows = rowPx?.let { monthFullFittedRows(it, stripPx, slotPx, gapPx) } ?: UNBOUNDED_ROWS
             val render = remember(weekDayCodes, monthEventsMap, rows) {
@@ -350,7 +359,7 @@ private fun WeekRow(
                                 height = slotHeight,
                                 oneLineBarHeight = lineHeightDp,
                                 showEventEmojis = showEventEmojis,
-                                showMonthEventTimes = showMonthEventTimes,
+                                showMonthEventTimes = showTimesInWeek,
                                 timePattern = timePattern,
                                 displayZone = displayZone,
                                 isPast = { e -> DateTimeUtils.isEventPast(e.endTs, e.endDay, e.isAllDay, nowMs, todayDayCode) },
@@ -493,23 +502,28 @@ private fun SpanBar(
     val endTime = remember(showMonthEventTimes, span.displayEvent, timePattern, displayZone) {
         if (showMonthEventTimes) monthEventEndTime(span.displayEvent, timePattern, displayZone) else null
     }
-    // A single-day event shows its full range when it fits. A multi-day event puts the start on
-    // the left edge of the second line and the end on its right edge, even when the end's clock
-    // time matches the start's (Monday 09:00 to Tuesday 09:00).
+    // A single-day event shows its full range when it fits. A multi-day event shows only the
+    // endpoints visible in this week: start unless it continues from the previous week, end
+    // unless it continues into the next. A bar that passes through the week shows neither. The
+    // end stays on the right edge even when its clock time matches the start's.
+    val startVisible = !span.leftFlush
+    val endVisible = !span.rightFlush
     val rangeTime = if (startTime != null && endTime != null && !isMultiDayEvent) {
         "$startTime–$endTime"
     } else {
         null
     }
-    val timeText = if (!showMonthEventTimes) {
-        null
-    } else if (isMultiDayEvent) {
-        startTime
-    } else {
-        rangeTime ?: startTime
+    val timeText = when {
+        !showMonthEventTimes -> null
+        isMultiDayEvent -> if (startVisible) startTime else null
+        else -> rangeTime ?: startTime
     }
-    val timeEndText = if (showMonthEventTimes && isMultiDayEvent) endTime else null
-    val timeFallback = startTime
+    val timeEndText = if (showMonthEventTimes && isMultiDayEvent && endVisible) endTime else null
+    val timeFallback = when {
+        timeText != null -> startTime
+        timeEndText != null -> endTime
+        else -> null
+    }
     when (style) {
         is SpanStyle.AllDayBusy -> Box(
             modifier = barModifier,
@@ -556,6 +570,7 @@ private fun SpanBar(
                 timeText = timeText,
                 timeEndText = timeEndText,
                 timeFallbackText = timeFallback,
+                timeIsSpan = isMultiDayEvent,
                 color = MaterialTheme.colorScheme.onSurface,
                 timeColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 isDeclined = isDeclined,
@@ -613,6 +628,7 @@ private fun EventBarText(
     timeText: String?,
     timeEndText: String?,
     timeFallbackText: String?,
+    timeIsSpan: Boolean,
     color: Color,
     timeColor: Color,
     isDeclined: Boolean,
@@ -622,7 +638,7 @@ private fun EventBarText(
     modifier: Modifier = Modifier,
 ) {
     val textDecoration = declinedTitleDecoration(isDeclined, isCancelled)
-    if (timeText == null) {
+    if (timeText == null && timeEndText == null) {
         Box(modifier = modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             ClippedTitle(
                 text = title,
@@ -636,7 +652,7 @@ private fun EventBarText(
         return
     }
     Column(
-        modifier = modifier.fillMaxHeight().padding(horizontal = 4.dp),
+        modifier = modifier.fillMaxHeight().padding(start = titlePaddingStart, end = titlePaddingEnd),
         verticalArrangement = Arrangement.Center,
     ) {
         ClippedTitle(
@@ -647,8 +663,8 @@ private fun EventBarText(
             modifier = Modifier.fillMaxWidth(),
             hideFromAccessibility = true,
         )
-        if (timeEndText != null) {
-            MonthEventTimeSpanText(
+        when {
+            timeEndText != null -> MonthEventTimeSpanText(
                 start = timeText,
                 end = timeEndText,
                 fallback = timeFallbackText,
@@ -656,8 +672,15 @@ private fun EventBarText(
                 textDecoration = textDecoration,
                 modifier = Modifier.fillMaxWidth(),
             )
-        } else {
-            MonthEventTimeText(
+            timeIsSpan && timeText != null -> MonthEventTimeSpanText(
+                start = timeText,
+                end = null,
+                fallback = timeFallbackText,
+                color = timeColor,
+                textDecoration = textDecoration,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            timeText != null -> MonthEventTimeText(
                 primary = timeText,
                 fallback = timeFallbackText,
                 color = timeColor,
@@ -717,85 +740,117 @@ private fun MonthEventTimeText(
 }
 
 /**
- * Draws a multi-day span's start and end on one row, start at the left edge and end at the right.
- * When both do not fit, [fallback] (the start) is drawn alone; the line never adds an ellipsis.
+ * Draws the visible endpoints of a multi-day span: the start at the left when the event begins
+ * in this week, the end at the right when it ends in this week. When both do not fit, [fallback]
+ * is drawn alone; the line never adds an ellipsis.
  */
 @Composable
 private fun MonthEventTimeSpanText(
-    start: String,
-    end: String,
+    start: String?,
+    end: String?,
     fallback: String?,
     color: Color,
     textDecoration: TextDecoration?,
     modifier: Modifier = Modifier,
 ) {
+    if (start == null && end == null) return
     val style = MaterialTheme.typography.labelSmall
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier = modifier) {
         val maxWidthPx = constraints.maxWidth
         val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-        val showBoth = remember(start, end, maxWidthPx, gapPx, style, measurer) {
-            val startWidth = measurer.measure(
-                text = AnnotatedString(start),
-                style = style,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-            ).size.width
-            val endWidth = measurer.measure(
-                text = AnnotatedString(end),
-                style = style,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-            ).size.width
-            startWidth + endWidth + gapPx <= maxWidthPx
+        val showBoth = if (start != null && end != null) {
+            remember(start, end, maxWidthPx, gapPx, style, measurer) {
+                val startWidth = measurer.measure(
+                    text = AnnotatedString(start),
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                ).size.width
+                val endWidth = measurer.measure(
+                    text = AnnotatedString(end),
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                ).size.width
+                startWidth + endWidth + gapPx <= maxWidthPx
+            }
+        } else {
+            false
         }
-        if (showBoth) {
-            Row(
+        when {
+            start != null && end != null && showBoth -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                SpanTimeText(
                     text = start,
-                    style = style,
+                    tag = "month_event_span_start",
                     color = color,
                     textDecoration = textDecoration,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier
-                        .testTag("month_event_span_start")
-                        .semantics { hideFromAccessibility() },
                 )
-                Text(
+                SpanTimeText(
                     text = end,
-                    style = style,
+                    tag = "month_event_span_end",
                     color = color,
                     textDecoration = textDecoration,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier
-                        .testTag("month_event_span_end")
-                        .semantics { hideFromAccessibility() },
                 )
             }
-        } else {
-            Text(
-                text = fallback ?: start,
-                style = style,
+            start != null && end != null -> {
+                val fallbackText = fallback ?: start
+                SpanTimeText(
+                    text = fallbackText,
+                    tag = if (fallbackText == end) "month_event_span_end" else "month_event_span_start",
+                    color = color,
+                    textDecoration = textDecoration,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            start != null -> SpanTimeText(
+                text = start,
+                tag = "month_event_span_start",
                 color = color,
                 textDecoration = textDecoration,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { hideFromAccessibility() },
+                modifier = Modifier.fillMaxWidth(),
             )
+            end != null -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                SpanTimeText(
+                    text = end,
+                    tag = "month_event_span_end",
+                    color = color,
+                    textDecoration = textDecoration,
+                )
+            }
         }
     }
+}
+
+/** Draws one endpoint of a multi-day span's time line with the shared style and test tag. */
+@Composable
+private fun SpanTimeText(
+    text: String,
+    tag: String,
+    color: Color,
+    textDecoration: TextDecoration?,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        textDecoration = textDecoration,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = modifier
+            .testTag(tag)
+            .semantics { hideFromAccessibility() },
+    )
 }
 
 /**
@@ -963,6 +1018,7 @@ private fun EventSnippetSlot(
                 timeText = timeText,
                 timeEndText = null,
                 timeFallbackText = timeFallback,
+                timeIsSpan = false,
                 color = Color.Unspecified,
                 timeColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 isDeclined = isDeclined,

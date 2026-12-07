@@ -289,7 +289,8 @@ class MonthWidgetContentTest {
         // Header 40 + day-of-week 21 + 6 weeks * (19 number + 1 * (16 row + 1 gap)) = 277dp,
         // the height a 6-week one-row grid renders at, so a widget at the threshold fits its row
         // unclipped. It is under the placed 4x4 default (304dp), so a newly placed widget shows
-        // titles and only the smallest resizes fall to dots.
+        // one-line titles; enabling times keeps those titles and only uses two-line rows where
+        // the cell can hold them.
         assertEquals(277f, minWidgetHeightForTitlesDp(TITLES_MIN_ROWS), 0.001f)
     }
 
@@ -669,6 +670,134 @@ class MonthWidgetContentTest {
         }
         onAllNodes(hasTextEqualTo("Holiday")).assertCountEquals(1)
     }
+
+    @Test
+    fun `timed multi-day bar shows the range when it fits`() = runGlanceAppWidgetUnitTest {
+        setContext(ApplicationProvider.getApplicationContext())
+        setAppWidgetSize(DpSize(400.dp, 600.dp))
+        val event = createWidgetEvent().copy(
+            eventId = 12L,
+            occurrenceStartTs = timeAt(20260510, 9),
+            title = "Bar",
+            startTs = timeAt(20260510, 9),
+            endTs = timeAt(20260511, 10),
+            startDay = 20260510,
+            endDay = 20260511,
+        )
+        val grid = MonthGrid.compute(2026, 4, Calendar.SUNDAY)
+        provideComposable {
+            MonthWidgetContent(
+                monthGrid = grid,
+                monthEvents = mapOf(20260510 to listOf(event), 20260511 to listOf(event)),
+                monthOffset = 0,
+                targetYear = 2026,
+                targetMonth0 = 4,
+                firstDayOfWeek = Calendar.SUNDAY,
+                showMonthEventTimes = true,
+                timePattern = "HH:mm",
+                today = LocalDate.of(2026, 5, 10),
+            )
+        }
+        onAllNodes(hasTextEqualTo("Bar\n09:00–10:00")).assertCountEquals(1)
+    }
+
+    @Test
+    fun `left-flush final segment shows the end at the right edge`() = runGlanceAppWidgetUnitTest {
+        setContext(ApplicationProvider.getApplicationContext())
+        setAppWidgetSize(DpSize(400.dp, 600.dp))
+        val event = createWidgetEvent().copy(
+            eventId = 13L,
+            occurrenceStartTs = timeAt(20260525, 9),
+            title = "Bar",
+            startTs = timeAt(20260525, 9),
+            endTs = timeAt(20260602, 10),
+            startDay = 20260525,
+            endDay = 20260602,
+        )
+        val grid = MonthGrid.compute(2026, 5, Calendar.SUNDAY)
+        provideComposable {
+            MonthWidgetContent(
+                monthGrid = grid,
+                monthEvents = mapOf(20260525 to listOf(event), 20260602 to listOf(event)),
+                monthOffset = 0,
+                targetYear = 2026,
+                targetMonth0 = 5,
+                firstDayOfWeek = Calendar.SUNDAY,
+                showMonthEventTimes = true,
+                timePattern = "HH:mm",
+                today = LocalDate.of(2026, 6, 2),
+            )
+        }
+        onAllNodes(hasTextEqualTo("\n10:00")).assertCountEquals(1)
+    }
+
+    @Test
+    fun `right-flush first segment shows the start`() = runGlanceAppWidgetUnitTest {
+        setContext(ApplicationProvider.getApplicationContext())
+        setAppWidgetSize(DpSize(400.dp, 600.dp))
+        val event = createWidgetEvent().copy(
+            eventId = 14L,
+            occurrenceStartTs = timeAt(20260601, 9),
+            title = "Bar",
+            startTs = timeAt(20260601, 9),
+            endTs = timeAt(20260609, 10),
+            startDay = 20260601,
+            endDay = 20260609,
+        )
+        val grid = MonthGrid.compute(2026, 5, Calendar.SUNDAY)
+        provideComposable {
+            MonthWidgetContent(
+                monthGrid = grid,
+                monthEvents = mapOf(20260601 to listOf(event), 20260609 to listOf(event)),
+                monthOffset = 0,
+                targetYear = 2026,
+                targetMonth0 = 5,
+                firstDayOfWeek = Calendar.SUNDAY,
+                showMonthEventTimes = true,
+                timePattern = "HH:mm",
+                today = LocalDate.of(2026, 6, 1),
+            )
+        }
+        onAllNodes(hasTextEqualTo("Bar\n09:00")).assertCountEquals(1)
+    }
+
+    @Test
+    fun `default 4x4 widget keeps titles when times are on`() = runGlanceAppWidgetUnitTest {
+        setContext(ApplicationProvider.getApplicationContext())
+        setAppWidgetSize(DpSize(250.dp, 304.dp))
+        val event = createWidgetEvent().copy(
+            eventId = 15L,
+            occurrenceStartTs = timeAt(20260510, 9),
+            title = "Test",
+            startTs = timeAt(20260510, 9),
+            endTs = timeAt(20260510, 10),
+            startDay = 20260510,
+            endDay = 20260510,
+        )
+        val grid = MonthGrid.compute(2026, 4, Calendar.SUNDAY)
+        provideComposable {
+            MonthWidgetContent(
+                monthGrid = grid,
+                monthEvents = mapOf(20260510 to listOf(event)),
+                monthOffset = 0,
+                targetYear = 2026,
+                targetMonth0 = 4,
+                firstDayOfWeek = Calendar.SUNDAY,
+                showMonthEventTimes = true,
+                timePattern = "HH:mm",
+                today = LocalDate.of(2026, 5, 10),
+            )
+        }
+        onAllNodes(hasTextEqualTo("Test")).assertCountEquals(1)
+        onAllNodes(hasTextEqualTo("Test\n09:00")).assertCountEquals(0)
+    }
+
+    private fun timeAt(dayCode: Int, hour: Int): Long =
+        LocalDate.of(dayCode / 10000, dayCode / 100 % 100, dayCode % 100)
+            .atTime(hour, 0)
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
 
     private fun createWidgetEvent(
         calendarColor: Int = 0xFF2196F3.toInt()

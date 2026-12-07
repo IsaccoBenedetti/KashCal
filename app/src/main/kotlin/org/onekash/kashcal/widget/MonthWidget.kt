@@ -26,8 +26,9 @@ import java.time.YearMonth
 /**
  * Month widget: a 6x7 day grid, today marked in the accent color and past days dimmed.
  *
- * Widget size alone decides how events show: when the widget is tall enough, as title rows with
- * continuous bars for multi-day events (like the in-app month view), otherwise as colored dots.
+ * Widget size and the event-time setting decide how events show: when the widget is tall enough,
+ * as title rows with continuous bars for multi-day events (like the in-app month view), otherwise
+ * as colored dots. Timed rows grow to two lines only when the setting is on and the cell fits.
  * Tapping a day opens it in the app; the arrows change month; the header returns to the current
  * month when navigated away, else opens the app at today; "+" creates an event.
  *
