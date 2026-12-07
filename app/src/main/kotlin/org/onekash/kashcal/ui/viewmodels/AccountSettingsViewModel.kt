@@ -487,6 +487,9 @@ class AccountSettingsViewModel @Inject constructor(
     private val _showWeekNumbers = MutableStateFlow(false)
     val showWeekNumbers: StateFlow<Boolean> = _showWeekNumbers.asStateFlow()
 
+    private val _showMonthEventTimes = MutableStateFlow(false)
+    val showMonthEventTimes: StateFlow<Boolean> = _showMonthEventTimes.asStateFlow()
+
     private val _showMultiDayTimedInAllDayStrip =
         MutableStateFlow(PreferencesKeys.DEFAULT_SHOW_MULTIDAY_TIMED_IN_ALLDAY_STRIP)
     val showMultiDayTimedInAllDayStrip: StateFlow<Boolean> = _showMultiDayTimedInAllDayStrip.asStateFlow()
@@ -878,6 +881,11 @@ class AccountSettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            dataStore.showMonthEventTimes.collect { show ->
+                _showMonthEventTimes.value = show
+            }
+        }
+        viewModelScope.launch {
             dataStore.showMultiDayTimedInAllDayStrip.collect { show ->
                 _showMultiDayTimedInAllDayStrip.value = show
             }
@@ -1106,6 +1114,12 @@ class AccountSettingsViewModel @Inject constructor(
             // The month widget's week-number gutter follows this preference, so refresh the
             // widgets now instead of on the next periodic update.
             widgetUpdateManager.updateAllWidgets("week_numbers_changed")
+        }
+    }
+
+    fun setShowMonthEventTimes(show: Boolean) {
+        viewModelScope.launch {
+            dataStore.setShowMonthEventTimes(show)
         }
     }
 

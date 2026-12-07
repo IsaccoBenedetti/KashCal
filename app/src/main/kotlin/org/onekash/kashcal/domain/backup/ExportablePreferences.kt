@@ -48,6 +48,7 @@ object ExportablePreferences {
         PreferencesKeys.CHANGE_NOTIFICATIONS_ENABLED.name to PrefKind.BOOL,
         PreferencesKeys.TITLE_SUGGESTIONS_ENABLED.name to PrefKind.BOOL,
         PreferencesKeys.SHOW_EVENT_EMOJIS.name to PrefKind.BOOL,
+        PreferencesKeys.SHOW_MONTH_EVENT_TIMES.name to PrefKind.BOOL,
         PreferencesKeys.TIME_FORMAT.name to PrefKind.STRING,
         PreferencesKeys.DEFAULT_CALENDAR_VIEW.name to PrefKind.STRING,
         PreferencesKeys.WIDGET_MAX_EVENTS_PER_DAY.name to PrefKind.INT,
@@ -106,6 +107,7 @@ object ExportablePreferences {
         PreferencesKeys.TITLE_SUGGESTIONS_ENABLED,
         // Display
         PreferencesKeys.SHOW_EVENT_EMOJIS,
+        PreferencesKeys.SHOW_MONTH_EVENT_TIMES,
         PreferencesKeys.TIME_FORMAT,
         PreferencesKeys.DEFAULT_CALENDAR_VIEW,
         PreferencesKeys.WIDGET_MAX_EVENTS_PER_DAY,
@@ -128,8 +130,8 @@ object ExportablePreferences {
     ).also {
         // Bump this and the matching ExportablePreferencesTest assertion together
         // whenever a key is added to or removed from KEYS above.
-        require(it.size == 44) {
-            "KEYS size drifted; expected 44 allowed keys but got ${it.size}. Update ExportablePreferencesTest expectations too."
+        require(it.size == 45) {
+            "KEYS size drifted; expected 45 allowed keys but got ${it.size}. Update ExportablePreferencesTest expectations too."
         }
     }
 

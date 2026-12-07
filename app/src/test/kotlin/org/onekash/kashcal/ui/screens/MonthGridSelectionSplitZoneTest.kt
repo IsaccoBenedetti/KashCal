@@ -114,6 +114,7 @@ class MonthGridSelectionSplitZoneTest {
                                 firstDayOfWeekPref = JavaCalendar.MONDAY,
                                 showWeekNumbers = false,
                                 showEventEmojis = false,
+                                timePattern = "HH:mm",
                                 nowMs = System.currentTimeMillis(),
                                 todayDayCode = DayPagerUtils.localDateToDayCode(LocalDate.now()),
                                 modifier = Modifier.weight(1f),

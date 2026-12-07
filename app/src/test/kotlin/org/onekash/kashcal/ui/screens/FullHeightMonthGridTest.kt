@@ -150,6 +150,7 @@ class FullHeightMonthGridTest {
                             firstDayOfWeekPref = JavaCalendar.SUNDAY,
                             showWeekNumbers = false,
                             showEventEmojis = false,
+                            timePattern = "HH:mm",
                             nowMs = at(today, 12, zone = zone),
                             todayDayCode = PlannerTestEvents.dayCode(today),
                             zoom = zoom,

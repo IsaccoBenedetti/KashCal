@@ -286,6 +286,8 @@ fun AccountSettingsScreen(
     onFirstDayOfWeekChange: (Int) -> Unit = {},
     showWeekNumbers: Boolean = false,
     onShowWeekNumbersChange: (Boolean) -> Unit = {},
+    showMonthEventTimes: Boolean = false,
+    onShowMonthEventTimesChange: (Boolean) -> Unit = {},
     showMultiDayTimedInAllDayStrip: Boolean = PreferencesKeys.DEFAULT_SHOW_MULTIDAY_TIMED_IN_ALLDAY_STRIP,
     onShowMultiDayTimedInAllDayStripChange: (Boolean) -> Unit = {},
     widgetMaxEventsPerDay: Int = 5,
@@ -618,6 +620,22 @@ fun AccountSettingsScreen(
                                 label = stringResource(R.string.settings_week_numbers),
                                 checked = showWeekNumbers,
                                 onCheckedChange = onShowWeekNumbersChange,
+                                showDivider = false,
+                                searchQuery = searchQuery
+                            )
+                        }
+
+                        val monthEventTimesInfo = SettingsRowInfo(
+                            title = stringResource(R.string.settings_month_event_times),
+                            text = stringResource(R.string.settings_month_event_times_info)
+                        )
+                        row(label = stringResource(R.string.settings_month_event_times), id = "month-event-times") {
+                            SettingsToggleRow(
+                                icon = Icons.Default.Schedule,
+                                label = stringResource(R.string.settings_month_event_times),
+                                checked = showMonthEventTimes,
+                                onCheckedChange = onShowMonthEventTimesChange,
+                                info = monthEventTimesInfo,
                                 showDivider = false,
                                 searchQuery = searchQuery
                             )

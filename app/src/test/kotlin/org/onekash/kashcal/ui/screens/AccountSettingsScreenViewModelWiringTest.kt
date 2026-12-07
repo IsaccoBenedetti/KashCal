@@ -143,6 +143,7 @@ class AccountSettingsScreenViewModelWiringTest {
         every { vm.timeFormat } returns MutableStateFlow(KashCalDataStore.TIME_FORMAT_SYSTEM)
         every { vm.firstDayOfWeek } returns MutableStateFlow(java.util.Calendar.SUNDAY)
         every { vm.showWeekNumbers } returns MutableStateFlow(weekNumbers)
+        every { vm.showMonthEventTimes } returns MutableStateFlow(false)
         every { vm.showMultiDayTimedInAllDayStrip } returns MutableStateFlow(true)
         every { vm.widgetMaxEventsPerDay } returns MutableStateFlow(widget)
         every { vm.widgetDetailedRows } returns MutableStateFlow(false)

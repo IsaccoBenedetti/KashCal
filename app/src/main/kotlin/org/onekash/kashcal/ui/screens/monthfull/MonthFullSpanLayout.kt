@@ -6,6 +6,8 @@ import org.onekash.kashcal.ui.components.DEEMPHASIZED_ALPHA
 import org.onekash.kashcal.ui.components.declinedCardAlpha
 import org.onekash.kashcal.ui.shared.contrastForegroundOn
 import org.onekash.kashcal.ui.shared.packSpansIntoLanes
+import org.onekash.kashcal.util.DateTimeUtils
+import java.time.ZoneId
 
 // ============================================================
 // Spanning bars across a week row
@@ -133,7 +135,7 @@ private const val TIMED_SPAN_TINT_ALPHA = 0.18f
 // ============================================================
 
 /**
- * Returns how many one-line slots of [slotPx], [gapPx] apart, fit under a [stripPx] date strip
+ * Returns how many slots of [slotPx], [gapPx] apart, fit under a [stripPx] date strip
  * in a week row [rowPx] tall, and never fewer than 1: the caller clips a slot that doesn't fit.
  */
 fun monthFullFittedRows(rowPx: Int, stripPx: Int, slotPx: Int, gapPx: Int): Int {
@@ -159,7 +161,7 @@ data class WeekSlotRender(
 )
 
 /**
- * Lays out one week row as [rows] one-line slots per day (fewer than 1 counts as 1).
+ * Lays out one week row as [rows] slots per day (fewer than 1 counts as 1).
  *
  * Multi-day bars take the top lanes, at most [MAX_LANES] and at most [rows] - 1, so
  * the bottom slot of every day is never a bar. Each day's single-day events then fill its free
@@ -267,4 +269,36 @@ private fun eventOrderRank(event: DisplayEvent): Int = when {
 internal fun DisplayEvent.spanIdentityKey(): String = when (this) {
     is DisplayEvent.Room -> "room:${event.id}:${occurrence.startTs}"
     is DisplayEvent.Device -> "device:${instance.eventId}:${instance.startTs}"
+}
+
+// ============================================================
+// Event times in the full month view
+// ============================================================
+
+/** Returns [event]'s start time in [pattern] and [zone], or null when it is all-day. */
+internal fun monthEventStartTime(
+    event: DisplayEvent,
+    pattern: String,
+    zone: ZoneId,
+): String? = if (event.isAllDay) null else DateTimeUtils.formatEventTime(event.startTs, false, pattern, zone)
+
+/** Returns [event]'s end time in [pattern] and [zone], or null when it is all-day. */
+internal fun monthEventEndTime(
+    event: DisplayEvent,
+    pattern: String,
+    zone: ZoneId,
+): String? = if (event.isAllDay) null else DateTimeUtils.formatEventTime(event.endTs, false, pattern, zone)
+
+/**
+ * Returns "start–end" for a timed event in [pattern] and [zone], or null when it is all-day. The
+ * month chip falls back to [monthEventStartTime] when the range does not fit its cell.
+ */
+internal fun monthEventTimeRange(
+    event: DisplayEvent,
+    pattern: String,
+    zone: ZoneId,
+): String? {
+    val start = monthEventStartTime(event, pattern, zone) ?: return null
+    val end = monthEventEndTime(event, pattern, zone) ?: return null
+    return "$start–$end"
 }

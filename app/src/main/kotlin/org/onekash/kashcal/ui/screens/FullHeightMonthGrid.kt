@@ -40,7 +40,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
@@ -61,6 +66,9 @@ import org.onekash.kashcal.ui.screens.monthfull.WeekSlotRender
 import org.onekash.kashcal.ui.screens.monthfull.WeekSpan
 import org.onekash.kashcal.ui.screens.monthfull.computeMonthFullWeekRender
 import org.onekash.kashcal.ui.screens.monthfull.dayEventCount
+import org.onekash.kashcal.ui.screens.monthfull.monthEventEndTime
+import org.onekash.kashcal.ui.screens.monthfull.monthEventStartTime
+import org.onekash.kashcal.ui.screens.monthfull.monthEventTimeRange
 import org.onekash.kashcal.ui.screens.monthfull.monthDateNumberAlpha
 import org.onekash.kashcal.ui.screens.monthfull.monthEventAlpha
 import org.onekash.kashcal.ui.screens.monthfull.monthFullDayDescription
@@ -74,6 +82,7 @@ import org.onekash.kashcal.ui.shared.pinchZoom
 import org.onekash.kashcal.ui.util.DayPagerUtils
 import org.onekash.kashcal.ui.util.SelectedDay
 import org.onekash.kashcal.util.DateTimeUtils
+import java.time.ZoneId
 import java.util.Calendar as JavaCalendar
 
 /**
@@ -96,6 +105,9 @@ internal fun MonthFullPage(
     firstDayOfWeek: Int,
     showWeekNumbers: Boolean,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean = false,
+    timePattern: String,
+    displayZone: ZoneId = ZoneId.systemDefault(),
     nowMs: Long,
     todayDayCode: Int,
     zoom: Float,
@@ -120,6 +132,9 @@ internal fun MonthFullPage(
             firstDayOfWeekPref = firstDayOfWeek,
             showWeekNumbers = showWeekNumbers,
             showEventEmojis = showEventEmojis,
+            showMonthEventTimes = showMonthEventTimes,
+            timePattern = timePattern,
+            displayZone = displayZone,
             nowMs = nowMs,
             todayDayCode = todayDayCode,
             modifier = Modifier.weight(1f),
@@ -129,10 +144,11 @@ internal fun MonthFullPage(
 }
 
 /**
- * Draws the full-height month grid: per week row, a date strip and as many one-line slots as fit
- * the row's height at the current font scale and [zoom], filled with multi-day bars and each
- * day's events ([computeMonthFullWeekRender]); a day with more shows a "+N" count in its
- * bottom-end corner.
+ * Draws the full-height month grid: per week row, a date strip and as many slots as fit the row's
+ * height at the current font scale and [zoom], filled with multi-day bars and each day's events
+ * ([computeMonthFullWeekRender]); a day with more shows a "+N" count in its bottom-end corner.
+ * With [showMonthEventTimes] a timed event's slot is two lines tall, the second line holding its
+ * start and end time.
  *
  * Each day cell is one tap target under everything drawn, so a tap anywhere in it, on a bar
  * included, opens that day, and one screen-reader item ([monthFullDayDescription]). The drawn
@@ -145,6 +161,8 @@ internal fun MonthFullPage(
  *   select) and [tapTimeMsForCell]'s value (the day sheet's).
  * @param nowMs the clock reading past events are judged against.
  * @param todayDayCode today's day code, for the today strip and past days.
+ * @param showMonthEventTimes draws a timed event's title and time on two lines.
+ * @param timePattern the user's clock pattern, for example "HH:mm" or "h:mm a".
  * @param zoom scale of everything drawn in a cell; the week-number column doesn't scale.
  */
 @Composable
@@ -157,6 +175,9 @@ internal fun FullHeightMonthGrid(
     firstDayOfWeekPref: Int,
     showWeekNumbers: Boolean,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean = false,
+    timePattern: String,
+    displayZone: ZoneId = ZoneId.systemDefault(),
     nowMs: Long,
     todayDayCode: Int,
     modifier: Modifier = Modifier,
@@ -204,6 +225,9 @@ internal fun FullHeightMonthGrid(
                     todayDayCode = todayDayCode,
                     selectedDayCode = selectedDayCode,
                     showEventEmojis = showEventEmojis,
+                    showMonthEventTimes = showMonthEventTimes,
+                    timePattern = timePattern,
+                    displayZone = displayZone,
                     zoom = zoom,
                     onDayTap = onDayTap,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -228,6 +252,9 @@ private fun WeekRow(
     todayDayCode: Int,
     selectedDayCode: Int,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
+    displayZone: ZoneId,
     zoom: Float,
     onDayTap: (dayCode: Int, tapTimeMs: Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -242,7 +269,16 @@ private fun WeekRow(
             val typography = MaterialTheme.typography
             // Whole pixels, so the counted rows never add up to more than the row's height.
             val stripPx = with(density) { (typography.labelMedium.lineHeight.toDp() + STRIP_PADDING * 2).roundToPx() }
-            val slotPx = with(density) { (typography.labelSmall.lineHeight.toDp() + SLOT_PADDING * 2).roundToPx() }
+            // Only a week with a timed event needs the second line; all-day-only weeks keep the
+            // denser one-line layout.
+            val hasTimedEvent = remember(weekDayCodes, monthEventsMap) {
+                weekDayCodes.any { code -> monthEventsMap[code].orEmpty().any { !it.isAllDay } }
+            }
+            val slotLines = if (showMonthEventTimes && hasTimedEvent) 2 else 1
+            val lineHeightDp = with(density) { typography.labelSmall.lineHeight.toDp() }
+            val slotPx = with(density) {
+                (lineHeightDp * slotLines.toFloat() + SLOT_PADDING * 2).roundToPx()
+            }
             val gapPx = with(density) { SLOT_GAP.roundToPx() }
             val rows = rowPx?.let { monthFullFittedRows(it, stripPx, slotPx, gapPx) } ?: UNBOUNDED_ROWS
             val render = remember(weekDayCodes, monthEventsMap, rows) {
@@ -251,7 +287,17 @@ private fun WeekRow(
             val isInMonth = { col: Int -> row[col].position == MonthGrid.DayPosition.MonthDate }
             val isToday = { col: Int -> isInMonth(col) && weekDayCodes[col] == todayDayCode }
             val isSelected = { col: Int -> SelectedDay.isSelectedCell(row[col].position, weekDayCodes[col], selectedDayCode) }
-            val descriptions = rememberDayDescriptions(render, row, weekDayCodes, monthEventsMap, todayDayCode, showEventEmojis)
+            val descriptions = rememberDayDescriptions(
+                render = render,
+                row = row,
+                weekDayCodes = weekDayCodes,
+                monthEventsMap = monthEventsMap,
+                todayDayCode = todayDayCode,
+                showEventEmojis = showEventEmojis,
+                showMonthEventTimes = showMonthEventTimes,
+                timePattern = timePattern,
+                displayZone = displayZone,
+            )
 
             // The tap targets, drawn first, under rows that have no pointer input: every tap
             // reaches the cell under the finger.
@@ -302,7 +348,11 @@ private fun WeekRow(
                                 // Only the bottom row carries the counts; it is never a bar.
                                 hiddenCounts = if (slotIndex == render.slots.lastIndex) render.hiddenCounts else null,
                                 height = slotHeight,
+                                oneLineBarHeight = lineHeightDp,
                                 showEventEmojis = showEventEmojis,
+                                showMonthEventTimes = showMonthEventTimes,
+                                timePattern = timePattern,
+                                displayZone = displayZone,
                                 isPast = { e -> DateTimeUtils.isEventPast(e.endTs, e.endDay, e.isAllDay, nowMs, todayDayCode) },
                             )
                         }
@@ -319,7 +369,11 @@ private fun SlotRow(
     row: List<MonthGrid.DayCell>,
     hiddenCounts: List<Int>?,
     height: Dp,
+    oneLineBarHeight: Dp,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
+    displayZone: ZoneId,
     isPast: (DisplayEvent) -> Boolean,
 ) {
     Row(modifier = Modifier.fillMaxWidth().height(height)) {
@@ -332,6 +386,10 @@ private fun SlotRow(
                     SpanBar(
                         span = span,
                         showEventEmojis = showEventEmojis,
+                        showMonthEventTimes = showMonthEventTimes,
+                        timePattern = timePattern,
+                        displayZone = displayZone,
+                        oneLineBarHeight = oneLineBarHeight,
                         isPast = isPast(span.displayEvent),
                         modifier = Modifier
                             .weight(width.toFloat())
@@ -345,6 +403,10 @@ private fun SlotRow(
                         EventSnippetSlot(
                             displayEvent = content.displayEvent,
                             showEventEmojis = showEventEmojis,
+                            showMonthEventTimes = showMonthEventTimes,
+                            timePattern = timePattern,
+                            displayZone = displayZone,
+                            oneLineBarHeight = oneLineBarHeight,
                             isInOutDate = row[col].position != MonthGrid.DayPosition.MonthDate,
                             isPast = isPast(content.displayEvent),
                         )
@@ -403,6 +465,10 @@ private fun CellSlot(hidden: Int, modifier: Modifier, content: @Composable BoxSc
 private fun SpanBar(
     span: WeekSpan,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
+    displayZone: ZoneId,
+    oneLineBarHeight: Dp,
     isPast: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -420,22 +486,56 @@ private fun SpanBar(
     val isCancelled = span.displayEvent.isCancelled
     val barModifier = modifier
         .alpha(declinedCardAlpha(isPast = isPast, isDeclined = isDeclined, isCancelled = isCancelled))
+    val isMultiDayEvent = span.displayEvent.startDay != span.displayEvent.endDay
+    val startTime = remember(showMonthEventTimes, span.displayEvent, timePattern, displayZone) {
+        if (showMonthEventTimes) monthEventStartTime(span.displayEvent, timePattern, displayZone) else null
+    }
+    val endTime = remember(showMonthEventTimes, span.displayEvent, timePattern, displayZone) {
+        if (showMonthEventTimes) monthEventEndTime(span.displayEvent, timePattern, displayZone) else null
+    }
+    // A single-day event shows its full range when it fits. A multi-day event puts the start on
+    // the left edge of the second line and the end on its right edge, even when the end's clock
+    // time matches the start's (Monday 09:00 to Tuesday 09:00).
+    val rangeTime = if (startTime != null && endTime != null && !isMultiDayEvent) {
+        "$startTime–$endTime"
+    } else {
+        null
+    }
+    val timeText = if (!showMonthEventTimes) {
+        null
+    } else if (isMultiDayEvent) {
+        startTime
+    } else {
+        rangeTime ?: startTime
+    }
+    val timeEndText = if (showMonthEventTimes && isMultiDayEvent) endTime else null
+    val timeFallback = startTime
     when (style) {
-        is SpanStyle.AllDayBusy -> StyledBox(
+        is SpanStyle.AllDayBusy -> Box(
             modifier = barModifier,
-            shape = shape,
-            fill = Color(style.fillColor),
-            borderColor = null,
+            contentAlignment = Alignment.Center,
         ) {
-            BarText(title, color = style.textColor, isDeclined = isDeclined, isCancelled = isCancelled)
+            StyledBox(
+                modifier = Modifier.fillMaxWidth().height(oneLineBarHeight),
+                shape = shape,
+                fill = Color(style.fillColor),
+                borderColor = null,
+            ) {
+                BarText(title, color = style.textColor, isDeclined = isDeclined, isCancelled = isCancelled)
+            }
         }
-        is SpanStyle.AllDayFree -> StyledBox(
+        is SpanStyle.AllDayFree -> Box(
             modifier = barModifier,
-            shape = shape,
-            fill = style.tintFill,
-            borderColor = Color(style.borderColor),
+            contentAlignment = Alignment.Center,
         ) {
-            BarText(title, color = MaterialTheme.colorScheme.onSurface, isDeclined = isDeclined, isCancelled = isCancelled)
+            StyledBox(
+                modifier = Modifier.fillMaxWidth().height(oneLineBarHeight),
+                shape = shape,
+                fill = style.tintFill,
+                borderColor = Color(style.borderColor),
+            ) {
+                BarText(title, color = MaterialTheme.colorScheme.onSurface, isDeclined = isDeclined, isCancelled = isCancelled)
+            }
         }
         is SpanStyle.TimedSpan -> Row(
             modifier = barModifier
@@ -451,9 +551,13 @@ private fun SpanBar(
                         .background(Color(style.stripeColor))
                 )
             }
-            BarText(
-                title,
+            EventBarText(
+                title = title,
+                timeText = timeText,
+                timeEndText = timeEndText,
+                timeFallbackText = timeFallback,
                 color = MaterialTheme.colorScheme.onSurface,
+                timeColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 isDeclined = isDeclined,
                 isCancelled = isCancelled,
                 modifier = Modifier.weight(1f),
@@ -499,6 +603,202 @@ private fun BarText(
 }
 
 /**
+ * Draws a timed event's title and optional time on two lines. The time line measures [timeText]
+ * against the available width and falls back to [timeFallbackText] instead of clipping with an
+ * ellipsis, so a narrow cell shows the start time rather than a truncated range.
+ */
+@Composable
+private fun EventBarText(
+    title: String,
+    timeText: String?,
+    timeEndText: String?,
+    timeFallbackText: String?,
+    color: Color,
+    timeColor: Color,
+    isDeclined: Boolean,
+    isCancelled: Boolean,
+    titlePaddingStart: Dp = 4.dp,
+    titlePaddingEnd: Dp = 4.dp,
+    modifier: Modifier = Modifier,
+) {
+    val textDecoration = declinedTitleDecoration(isDeclined, isCancelled)
+    if (timeText == null) {
+        Box(modifier = modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            ClippedTitle(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                textDecoration = textDecoration,
+                modifier = Modifier.padding(start = titlePaddingStart, end = titlePaddingEnd),
+                hideFromAccessibility = true,
+            )
+        }
+        return
+    }
+    Column(
+        modifier = modifier.fillMaxHeight().padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        ClippedTitle(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            textDecoration = textDecoration,
+            modifier = Modifier.fillMaxWidth(),
+            hideFromAccessibility = true,
+        )
+        if (timeEndText != null) {
+            MonthEventTimeSpanText(
+                start = timeText,
+                end = timeEndText,
+                fallback = timeFallbackText,
+                color = timeColor,
+                textDecoration = textDecoration,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            MonthEventTimeText(
+                primary = timeText,
+                fallback = timeFallbackText,
+                color = timeColor,
+                textDecoration = textDecoration,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/**
+ * Draws a time line on one row. When [primary] does not fit the width, [fallback] is drawn
+ * instead. The fallback is clipped at the edge if it does not fit either; the line never adds an
+ * ellipsis.
+ */
+@Composable
+private fun MonthEventTimeText(
+    primary: String,
+    fallback: String?,
+    color: Color,
+    textDecoration: TextDecoration?,
+    modifier: Modifier = Modifier,
+) {
+    val style = MaterialTheme.typography.labelSmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = constraints.maxWidth
+        val text = remember(primary, fallback, maxWidthPx, style, measurer) {
+            if (fallback == null) {
+                primary
+            } else {
+                val result = measurer.measure(
+                    text = AnnotatedString(primary),
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    constraints = Constraints(maxWidth = maxWidthPx),
+                )
+                if (result.hasVisualOverflow) fallback else primary
+            }
+        }
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            textDecoration = textDecoration,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("month_event_time")
+                .semantics { hideFromAccessibility() },
+        )
+    }
+}
+
+/**
+ * Draws a multi-day span's start and end on one row, start at the left edge and end at the right.
+ * When both do not fit, [fallback] (the start) is drawn alone; the line never adds an ellipsis.
+ */
+@Composable
+private fun MonthEventTimeSpanText(
+    start: String,
+    end: String,
+    fallback: String?,
+    color: Color,
+    textDecoration: TextDecoration?,
+    modifier: Modifier = Modifier,
+) {
+    val style = MaterialTheme.typography.labelSmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = constraints.maxWidth
+        val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+        val showBoth = remember(start, end, maxWidthPx, gapPx, style, measurer) {
+            val startWidth = measurer.measure(
+                text = AnnotatedString(start),
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            ).size.width
+            val endWidth = measurer.measure(
+                text = AnnotatedString(end),
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            ).size.width
+            startWidth + endWidth + gapPx <= maxWidthPx
+        }
+        if (showBoth) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = start,
+                    style = style,
+                    color = color,
+                    textDecoration = textDecoration,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .testTag("month_event_span_start")
+                        .semantics { hideFromAccessibility() },
+                )
+                Text(
+                    text = end,
+                    style = style,
+                    color = color,
+                    textDecoration = textDecoration,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .testTag("month_event_span_end")
+                        .semantics { hideFromAccessibility() },
+                )
+            }
+        } else {
+            Text(
+                text = fallback ?: start,
+                style = style,
+                color = color,
+                textDecoration = textDecoration,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { hideFromAccessibility() },
+            )
+        }
+    }
+}
+
+/**
  * Returns each column's screen-reader text ([monthFullDayDescription]): its date, "Today", the
  * day's event count, the titles it shows with a declined or cancelled state, and what it hides.
  */
@@ -510,10 +810,24 @@ private fun rememberDayDescriptions(
     monthEventsMap: ImmutableMap<Int, ImmutableList<DisplayEvent>>,
     todayDayCode: Int,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
+    displayZone: ZoneId,
 ): List<String> {
     val resources = LocalResources.current
     val todayLabel = stringResource(R.string.label_today)
-    return remember(render, row, monthEventsMap, todayDayCode, showEventEmojis, resources, todayLabel) {
+    return remember(
+        render,
+        row,
+        monthEventsMap,
+        todayDayCode,
+        showEventEmojis,
+        showMonthEventTimes,
+        timePattern,
+        displayZone,
+        resources,
+        todayLabel,
+    ) {
         weekDayCodes.mapIndexed { col, dayCode ->
             val prefix = AgendaWeekBarLogic.cellContentDescription(
                 date = DayPagerUtils.dayCodeToLocalDate(dayCode),
@@ -525,8 +839,15 @@ private fun rememberDayDescriptions(
             val count = dayEventCount(monthEventsMap[dayCode])
             val titles = render.shownEvents(col).map { event ->
                 val title = formatDisplayEventTitle(event, showEventEmojis, resources)
+                val time = if (showMonthEventTimes) {
+                    monthEventTimeRange(event, timePattern, displayZone)
+                        ?: monthEventStartTime(event, timePattern, displayZone)
+                } else {
+                    null
+                }
+                val titleWithTime = if (time != null) "$title, $time" else title
                 val state = eventStateRes(isPast = false, isDeclined = event.isDeclinedByMe, isCancelled = event.isCancelled)
-                if (state != null) "$title, ${resources.getString(state)}" else title
+                if (state != null) "$titleWithTime, ${resources.getString(state)}" else titleWithTime
             }
             val hidden = render.hiddenCounts[col]
             monthFullDayDescription(
@@ -600,6 +921,10 @@ private fun DayHeaderCell(
 private fun EventSnippetSlot(
     displayEvent: DisplayEvent,
     showEventEmojis: Boolean,
+    showMonthEventTimes: Boolean,
+    timePattern: String,
+    displayZone: ZoneId,
+    oneLineBarHeight: Dp,
     isInOutDate: Boolean,
     isPast: Boolean,
 ) {
@@ -611,6 +936,16 @@ private fun EventSnippetSlot(
         .fillMaxSize()
         .alpha(monthEventAlpha(isOutDate = isInOutDate, isPast = isPast, isDeclined = isDeclined, isCancelled = isCancelled))
         .padding(horizontal = 1.dp, vertical = SLOT_PADDING)
+    val startTime = remember(showMonthEventTimes, displayEvent, timePattern, displayZone) {
+        if (showMonthEventTimes) monthEventStartTime(displayEvent, timePattern, displayZone) else null
+    }
+    val endTime = remember(showMonthEventTimes, displayEvent, timePattern, displayZone) {
+        if (showMonthEventTimes) monthEventEndTime(displayEvent, timePattern, displayZone) else null
+    }
+    val rangeTime = if (startTime != null && endTime != null) "$startTime–$endTime" else null
+    // All-day events produce no times; the all-day branches below never reach EventBarText.
+    val timeText = if (showMonthEventTimes) rangeTime ?: startTime else null
+    val timeFallback = startTime
     when (style) {
         is SnippetStyle.Stripe -> Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -623,30 +958,45 @@ private fun EventSnippetSlot(
                     .clip(STRIPE_SHAPE)
                     .background(Color(style.barColor))
             )
-            ClippedTitle(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
+            EventBarText(
+                title = title,
+                timeText = timeText,
+                timeEndText = null,
+                timeFallbackText = timeFallback,
                 color = Color.Unspecified,
-                textDecoration = declinedTitleDecoration(isDeclined, isCancelled),
-                modifier = Modifier.weight(1f).padding(start = 3.dp, end = 1.dp),
-                hideFromAccessibility = true,
+                timeColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                isDeclined = isDeclined,
+                isCancelled = isCancelled,
+                titlePaddingStart = 3.dp,
+                titlePaddingEnd = 1.dp,
+                modifier = Modifier.weight(1f),
             )
         }
-        is SnippetStyle.AllDayBusy -> StyledBox(
+        is SnippetStyle.AllDayBusy -> Box(
             modifier = baseModifier,
-            shape = SPAN_SHAPE,
-            fill = Color(style.fillColor),
-            borderColor = null,
+            contentAlignment = Alignment.Center,
         ) {
-            BarText(title, color = style.textColor, isDeclined = isDeclined, isCancelled = isCancelled)
+            StyledBox(
+                modifier = Modifier.fillMaxWidth().height(oneLineBarHeight),
+                shape = SPAN_SHAPE,
+                fill = Color(style.fillColor),
+                borderColor = null,
+            ) {
+                BarText(title, color = style.textColor, isDeclined = isDeclined, isCancelled = isCancelled)
+            }
         }
-        is SnippetStyle.AllDayFree -> StyledBox(
+        is SnippetStyle.AllDayFree -> Box(
             modifier = baseModifier,
-            shape = SPAN_SHAPE,
-            fill = style.tintFill,
-            borderColor = Color(style.borderColor),
+            contentAlignment = Alignment.Center,
         ) {
-            BarText(title, color = MaterialTheme.colorScheme.onSurface, isDeclined = isDeclined, isCancelled = isCancelled)
+            StyledBox(
+                modifier = Modifier.fillMaxWidth().height(oneLineBarHeight),
+                shape = SPAN_SHAPE,
+                fill = style.tintFill,
+                borderColor = Color(style.borderColor),
+            ) {
+                BarText(title, color = MaterialTheme.colorScheme.onSurface, isDeclined = isDeclined, isCancelled = isCancelled)
+            }
         }
     }
 }

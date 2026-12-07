@@ -303,6 +303,11 @@ data class HomeUiState(
     val firstDayOfWeek: Int = java.util.Calendar.SUNDAY,
     /** Whether the month grid shows week numbers. */
     val showWeekNumbers: Boolean = false,
+    /**
+     * Whether the full month view draws each timed event's start and end time on a second line
+     * inside its bar. All-day events stay title-only.
+     */
+    val showMonthEventTimes: Boolean = false,
     /** Puts the event form's tag row above the notes; false puts it between notes and guests. */
     val tagsAboveNotes: Boolean = false,
     /** Whether the Agenda view's top week bar is expanded (shown), the default. */

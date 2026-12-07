@@ -1449,8 +1449,8 @@ class HomeViewModel(
 
     /**
      * Copies the display preferences into uiState as they change (emojis, time format, first day
-     * of week, week numbers, the bars' expanded states, tag placement, initials), plus the recent
-     * tags and tag colors.
+     * of week, week numbers, month event times, the bars' expanded states, tag placement,
+     * initials), plus the recent tags and tag colors.
      */
     private fun observeDisplaySettings() {
         viewModelScope.launch {
@@ -1473,6 +1473,11 @@ class HomeViewModel(
         viewModelScope.launch {
             dataStore.showWeekNumbers.collect { show ->
                 _uiState.update { it.copy(showWeekNumbers = show) }
+            }
+        }
+        viewModelScope.launch {
+            dataStore.showMonthEventTimes.collect { show ->
+                _uiState.update { it.copy(showMonthEventTimes = show) }
             }
         }
         viewModelScope.launch {

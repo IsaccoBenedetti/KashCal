@@ -148,6 +148,12 @@ object PreferencesKeys {
     /** Shows auto-detected emojis in event titles. */
     val SHOW_EVENT_EMOJIS = booleanPreferencesKey("show_event_emojis")
 
+    /**
+     * Shows each timed event's start and end time on a second line in the full month view.
+     * Default false, so existing users see the month grid unchanged on upgrade.
+     */
+    val SHOW_MONTH_EVENT_TIMES = booleanPreferencesKey("show_month_event_times")
+
     /** Shows the week bar at the top of the Agenda view (default true). */
     val AGENDA_WEEK_BAR_EXPANDED = booleanPreferencesKey("agenda_week_bar_expanded")
 

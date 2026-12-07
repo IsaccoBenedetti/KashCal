@@ -412,6 +412,14 @@ class KashCalDataStore(
         setPreference(PreferencesKeys.SHOW_EVENT_EMOJIS, show)
     }
 
+    /** Shows each timed event's start and end time on a second line in the full month view. */
+    val showMonthEventTimes: Flow<Boolean>
+        get() = getPreference(PreferencesKeys.SHOW_MONTH_EVENT_TIMES, false)
+
+    suspend fun setShowMonthEventTimes(show: Boolean) {
+        setPreference(PreferencesKeys.SHOW_MONTH_EVENT_TIMES, show)
+    }
+
     /** Whether the Agenda view's top week bar is shown (default true); the last choice reopens. */
     val agendaWeekBarExpanded: Flow<Boolean>
         get() = getPreference(PreferencesKeys.AGENDA_WEEK_BAR_EXPANDED, true)

@@ -12,8 +12,8 @@ import org.onekash.kashcal.data.preferences.PreferencesKeys
 class ExportablePreferencesTest {
 
     @Test
-    fun `allow list contains exactly 44 keys`() {
-        assertEquals(44, ExportablePreferences.KEYS.size)
+    fun `allow list contains exactly 45 keys`() {
+        assertEquals(45, ExportablePreferences.KEYS.size)
     }
 
     @Test
@@ -44,6 +44,28 @@ class ExportablePreferencesTest {
             "ALL_DAY_ROWS_EXPANDED must not be in EXCLUDED_KEY_NAMES",
             ExportablePreferences.EXCLUDED_KEY_NAMES.contains(PreferencesKeys.ALL_DAY_ROWS_EXPANDED.name),
         )
+    }
+
+    @Test
+    fun `SHOW_MONTH_EVENT_TIMES is a persistent display choice included in backups`() {
+        assertTrue(
+            "SHOW_MONTH_EVENT_TIMES must be in the allow-list",
+            ExportablePreferences.KEYS.any { it.name == PreferencesKeys.SHOW_MONTH_EVENT_TIMES.name },
+        )
+        assertFalse(
+            "SHOW_MONTH_EVENT_TIMES must not be in EXCLUDED_KEY_NAMES",
+            ExportablePreferences.EXCLUDED_KEY_NAMES.contains(PreferencesKeys.SHOW_MONTH_EVENT_TIMES.name),
+        )
+    }
+
+    @Test
+    fun `SHOW_MONTH_EVENT_TIMES round-trips through backup`() {
+        val key = PreferencesKeys.SHOW_MONTH_EVENT_TIMES
+        val backup = ExportablePreferences.toBackupValue(key, true)
+        assertNotNull(backup)
+        val (roundKey, roundValue) = ExportablePreferences.fromBackupValue(key.name, backup!!)!!
+        assertEquals(key, roundKey)
+        assertEquals(true, roundValue)
     }
 
     @Test

@@ -3,6 +3,7 @@ package org.onekash.kashcal.ui.screens.monthfull
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.onekash.kashcal.data.db.entity.Calendar
@@ -967,5 +968,37 @@ class MonthFullSpanLayoutTest {
         assertEquals(1f, monthDateNumberAlpha(isPastDay = false, isSelected = false))
         assertEquals(DEEMPHASIZED_ALPHA, monthDateNumberAlpha(isPastDay = true, isSelected = false))
         assertEquals(1f, monthDateNumberAlpha(isPastDay = true, isSelected = true))
+    }
+
+    // -------- Event times in the month chips --------
+
+    @Test
+    fun `timed event times use the requested pattern and zone`() {
+        val e = roomEvent(id = 1, startDay = 20260310, endDay = 20260310, isAllDay = false, occStartTs = 0L)
+        assertEquals("09:00", monthEventStartTime(e, "HH:mm", ZoneOffset.UTC))
+        assertEquals("10:00", monthEventEndTime(e, "HH:mm", ZoneOffset.UTC))
+        assertEquals("09:00–10:00", monthEventTimeRange(e, "HH:mm", ZoneOffset.UTC))
+    }
+
+    @Test
+    fun `event times use the caller's display zone`() {
+        val e = roomEvent(id = 1, startDay = 20260310, endDay = 20260310, isAllDay = false, occStartTs = 0L)
+        // The event's own zone is UTC; the caller's display zone wins, matching the other views.
+        assertEquals("11:00", monthEventStartTime(e, "HH:mm", ZoneOffset.ofHours(2)))
+        assertEquals("11:00–12:00", monthEventTimeRange(e, "HH:mm", ZoneOffset.ofHours(2)))
+    }
+
+    @Test
+    fun `all-day events have no clock times`() {
+        val e = roomEvent(id = 1, startDay = 20260310, endDay = 20260310, isAllDay = true, occStartTs = 0L)
+        assertNull(monthEventStartTime(e, "HH:mm", ZoneOffset.UTC))
+        assertNull(monthEventEndTime(e, "HH:mm", ZoneOffset.UTC))
+        assertNull(monthEventTimeRange(e, "HH:mm", ZoneOffset.UTC))
+    }
+
+    @Test
+    fun `a two-line slot fits fewer rows than a one-line slot`() {
+        assertEquals(6, monthFullFittedRows(rowPx = 144, stripPx = 24, slotPx = 18, gapPx = 1))
+        assertEquals(3, monthFullFittedRows(rowPx = 144, stripPx = 24, slotPx = 37, gapPx = 1))
     }
 }
